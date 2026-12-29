@@ -17,6 +17,7 @@ HELP_TEXT = """\
   run            confirm the outline and run it (also: yes, go, confirm)
   show           show the outline again
   code           show the code that would run
+  voice  (or v)  speak a change or a new request (needs a microphone; see tsplain voice)
   models         list the models
   help           this help
   q              quit
@@ -57,20 +58,70 @@ def apply_settings(o: Outline, settings: list[str]) -> list[str]:
     return messages
 
 
-def _run_and_print(o: Outline, use_cache: bool, out: str | None) -> bool:
+class Speaker:
+    """Reads text aloud when --speak is on; never stops the tool if speech fails."""
+
+    def __init__(self, enabled: bool, provider: str | None = None):
+        self.voice = None
+        if enabled:
+            from .voice import tts
+
+            try:
+                self.voice = tts.get_voice(provider)
+            except Exception as exc:
+                print(f"(speech is off: {exc})")
+
+    def say(self, text: str) -> None:
+        if self.voice is None or not text:
+            return
+        try:
+            self.voice.speak(text)
+        except Exception as exc:
+            print(f"(couldn't speak: {exc})")
+            self.voice = None
+
+
+def _run_and_print(o: Outline, use_cache: bool, out: str | None, speaker: Speaker | None = None) -> bool:
     print("\nRunning...", flush=True)
     try:
         result = runner.run(o, use_cache=use_cache, out_dir=out)
     except runner.RunFailed as exc:
         print(f"\n{exc}\nNothing was saved. Change a setting and try again (type code to see what ran).")
+        if speaker:
+            speaker.say("The model failed. The reason is on screen.")
         return False
     print(result.report())
+    if speaker:
+        from .voice.spoken import result_speech
+
+        speaker.say(result_speech(result))
     return True
 
 
-def interactive(o: Outline, use_cache: bool, out: str | None, parser_name: str) -> int:
+def _show(o: Outline, speaker: Speaker | None) -> None:
     print(o.render())
-    print("\nType name=value to change a setting, run to confirm, help for more.")
+    if speaker:
+        from .voice.spoken import outline_speech
+
+        speaker.say(outline_speech(o))
+
+
+def listen(info, stt: str | None = None, audio: str | None = None) -> str:
+    """Record (or read a file), transcribe and return the text."""
+    from .voice import transcribe
+    from .voice.record import record_until_enter
+
+    path = audio or record_until_enter("Speak now. Press Enter when you're done.")
+    print("Transcribing...", flush=True)
+    text = transcribe(path, columns=info.numeric_columns if info else None, provider=stt)
+    print(f'Heard: "{text}"')
+    return text
+
+
+def interactive(o: Outline, use_cache: bool, out: str | None, parser_name: str,
+                speaker: Speaker | None = None, stt: str | None = None) -> int:
+    _show(o, speaker)
+    print("\nType name=value to change a setting, run to confirm, voice to speak, help for more.")
     while True:
         try:
             line = input("\ntsplain> ").strip()
@@ -80,12 +131,42 @@ def interactive(o: Outline, use_cache: bool, out: str | None, parser_name: str) 
         if not line:
             continue
         low = line.lower()
+        if low in {"voice", "v", "speak", "listen"}:
+            from .voice.spoken import interpret
+
+            try:
+                heard = listen(o.info, stt)
+            except Exception as exc:
+                print(f"  {exc}")
+                continue
+            cmd = interpret(heard, o)
+            if cmd.kind == "run":
+                # Speech can be misheard, so a spoken "run" is checked once on the keyboard.
+                answer = input("  Press Enter to run, or type anything to cancel: ").strip()
+                if answer:
+                    print("  Not run.")
+                    continue
+                line, low = "run", "run"
+            elif cmd.kind == "quit":
+                return 0
+            elif cmd.kind == "show":
+                line, low = "show", "show"
+            elif cmd.kind == "set":
+                line = "; ".join(f"{n}={v}" for n, v in cmd.edits)
+                low = line.lower()
+            elif cmd.kind == "request":
+                line, low = heard, heard.lower()
+            else:
+                print(f"  {cmd.message}")
+                if speaker:
+                    speaker.say("Sorry, I didn't catch a setting there.")
+                continue
         if low in {"q", "quit", "exit"}:
             return 0
         if low in {"help", "?"}:
             print(HELP_TEXT)
         elif low in {"show", "outline"}:
-            print(o.render())
+            _show(o, speaker)
         elif low == "code":
             print(codegen.build(o) if o.spec else "Pick a model first.")
         elif low == "models":
@@ -96,19 +177,21 @@ def interactive(o: Outline, use_cache: bool, out: str | None, parser_name: str) 
             except ValueError as exc:
                 print(exc)
                 continue
-            if _run_and_print(o, use_cache, out):
+            if _run_and_print(o, use_cache, out, speaker):
                 print("\nTweak any setting and type run again, or q to quit.")
         elif "=" in line:
             try:
                 for msg in apply_settings(o, [line]):
                     print(f"  set {msg}")
-                print(o.render())
+                _show(o, speaker)
             except ValueError as exc:
                 print(f"  {exc}")
+                if speaker:
+                    speaker.say(str(exc))
         else:
             info = o.info
             o = Outline.create(line, o.data_path, parse_request(line, info, parser_name))
-            print(o.render())
+            _show(o, speaker)
 
 
 def print_models() -> None:
@@ -121,8 +204,16 @@ def print_models() -> None:
 
 
 def cmd_ask(args) -> int:
+    speaker = Speaker(args.speak, args.tts)
     try:
-        o = build_outline(args.request, args.data, args.parser, args.refresh)
+        request = args.request
+        if args.audio or args.listen:
+            info = inspect(datasets.resolve(args.data, refresh=args.refresh))
+            request = listen(info, args.stt, args.audio)
+        if not request:
+            print("error: give a request, --audio FILE or --listen", file=sys.stderr)
+            return 2
+        o = build_outline(request, args.data, args.parser, args.refresh)
         if args.set:
             for msg in apply_settings(o, args.set):
                 print(f"set {msg}")
@@ -130,18 +221,18 @@ def cmd_ask(args) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     if args.yes:
-        print(o.render())
+        _show(o, speaker)
         try:
             o.confirm()
         except ValueError as exc:
             print(f"\n{exc}", file=sys.stderr)
             return 2
-        return 0 if _run_and_print(o, not args.no_cache, args.out) else 1
+        return 0 if _run_and_print(o, not args.no_cache, args.out, speaker) else 1
     if not sys.stdin.isatty():
         print(o.render())
         print("\nNot run: confirm with --yes, or run without a pipe to edit the outline first.")
         return 0
-    return interactive(o, not args.no_cache, args.out, args.parser)
+    return interactive(o, not args.no_cache, args.out, args.parser, speaker, args.stt)
 
 
 def cmd_models(args) -> int:
@@ -211,6 +302,42 @@ def cmd_cache(args) -> int:
     return 0
 
 
+def cmd_voice(args) -> int:
+    from .voice import stt, tts
+
+    try:
+        if args.say:
+            get = tts.get_voice(args.tts)
+            print(f"Speaking with: {get.name}")
+            get.speak(args.say)
+            return 0
+        if args.transcribe:
+            print(stt.transcribe(args.transcribe, provider=args.stt))
+            return 0
+    except Exception as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    import importlib
+    import os
+
+    def have(mod):
+        try:
+            importlib.import_module(mod)
+            return True
+        except Exception:  # missing, or missing a system library such as PortAudio
+            return False
+
+    key = "set" if os.environ.get("ELEVENLABS_API_KEY") else "not set"
+    print(f"Speech to text:  {stt.default_stt()}   (TSPLAIN_STT=whisper|elevenlabs)")
+    print(f"Text to speech:  {tts.default_tts()}   (TSPLAIN_TTS=system|elevenlabs|off)")
+    print(f"  faster-whisper (offline speech to text): {'installed' if have('faster_whisper') else 'missing: pip install faster-whisper'}")
+    print(f"  pyttsx3 (offline voice):                 {'installed' if have('pyttsx3') else 'missing: pip install pyttsx3'}")
+    print(f"  sounddevice (microphone):                {'installed' if have('sounddevice') else 'missing: pip install sounddevice (Linux also: sudo apt install libportaudio2)'}")
+    print(f"  ELEVENLABS_API_KEY:                      {key}")
+    print(f"  Whisper models are saved in {config.home() / 'models' / 'whisper'}; ElevenLabs audio in {config.home() / 'voice'}")
+    return 0
+
+
 def cmd_ui(args) -> int:
     app = Path(__file__).with_name("app.py")
     if shutil.which("streamlit") is None:
@@ -224,7 +351,12 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="command", required=True)
 
     a = sub.add_parser("ask", aliases=["run"], help="turn a request into an outline, edit it, confirm, run")
-    a.add_argument("request", help='e.g. "forecast inflation with ARIMA(1,1,1) for 8 quarters"')
+    a.add_argument("request", nargs="?", help='e.g. "forecast inflation with ARIMA(1,1,1) for 8 quarters"')
+    a.add_argument("--audio", help="read the request from an audio file (wav, mp3, m4a...)")
+    a.add_argument("--listen", "-l", action="store_true", help="speak the request into the microphone")
+    a.add_argument("--speak", action="store_true", help="read the outline and results aloud")
+    a.add_argument("--stt", help="speech to text: whisper (offline) or elevenlabs")
+    a.add_argument("--tts", help="text to speech: system, elevenlabs or off")
     a.add_argument("--data", "-d", required=True, help="file path, sample:<name>, fred:<ID,...> or kaggle:<owner/dataset>")
     a.add_argument("--set", "-s", action="append", default=[], help="change a setting before showing the outline, e.g. --set horizon=24")
     a.add_argument("--yes", "-y", action="store_true", help="confirm the outline and run without asking (for scripts)")
@@ -252,6 +384,13 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--clear", action="store_true", help="delete fitted models and run outputs")
     c.add_argument("--all", action="store_true", help="with --clear, also delete downloaded data")
     c.set_defaults(func=cmd_cache)
+
+    v = sub.add_parser("voice", help="check speech setup, say a sentence, or transcribe a file")
+    v.add_argument("--say", help="read this text aloud")
+    v.add_argument("--transcribe", help="print what an audio file says")
+    v.add_argument("--stt")
+    v.add_argument("--tts")
+    v.set_defaults(func=cmd_voice)
 
     u = sub.add_parser("ui", help="open the point-and-click app in your browser (needs streamlit)")
     u.add_argument("--host", default="localhost")

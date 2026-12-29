@@ -69,6 +69,16 @@ class ParsedRequest:
     source: str = "request"
 
 
+_UNITS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+for _t, _tv in (("twenty", 20), ("thirty", 30), ("forty", 40), ("fifty", 50), ("sixty", 60), ("seventy", 70),
+                ("eighty", 80), ("ninety", 90)):
+    WORD_NUMBERS.setdefault(_t, _tv)
+    for _i, _u in enumerate(_UNITS, start=1):
+        WORD_NUMBERS.setdefault(f"{_t} {_u}", _tv + _i)
+        WORD_NUMBERS.setdefault(f"{_t}-{_u}", _tv + _i)
+WORD_NUMBERS.update({"seventeen": 17, "nineteen": 19, "hundred": 100, "a hundred": 100, "one hundred": 100})
+
+
 def _normalise(text: str) -> str:
     low = " " + text.lower().replace("’", "'") + " "
     for words, num in sorted(WORD_NUMBERS.items(), key=lambda kv: -len(kv[0])):
@@ -228,6 +238,8 @@ def detect_params(text: str, model_key: str, info: DataInfo) -> tuple[dict[str, 
 
     # --- name = value ----------------------------------------------------
     for p in spec.params:
+        if p.kind in {"bool", "choice"}:
+            continue  # set from phrases below, never from a nearby number
         names = [p.name.replace("_", " "), *p.aliases]
         for alias in sorted(set(names), key=len, reverse=True):
             if len(alias) == 1:

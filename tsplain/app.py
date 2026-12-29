@@ -62,11 +62,55 @@ if data_path is None:
 
 # ---------------------------------------------------------------- request
 st.header("2. What do you want to run?")
+read_aloud = st.sidebar.toggle("Read the outline and results aloud", key="read_aloud",
+                               help="Uses your computer's voice, or ElevenLabs if ELEVENLABS_API_KEY is set.")
+
+
+def _speech(text: str, slot) -> None:
+    """Play text aloud in the page when Read aloud is on."""
+    if not read_aloud or not text:
+        return
+    try:
+        from tsplain.voice import tts
+
+        audio, mime = tts.get_voice().synthesize(text)
+        if audio:
+            slot.audio(audio, format=mime, autoplay=True)
+    except Exception as exc:
+        slot.caption(f"Couldn't read aloud: {exc}")
+
+
+def _transcribe(clip) -> str | None:
+    from tsplain.voice import transcribe
+
+    folder = Path(tempfile.gettempdir()) / "tsplain_audio"
+    folder.mkdir(exist_ok=True)
+    path = folder / "clip.wav"
+    path.write_bytes(clip.getvalue())
+    try:
+        return transcribe(path, columns=inspect(data_path).numeric_columns)
+    except Exception as exc:
+        st.error(f"Couldn't turn the recording into text: {exc}")
+        return None
+
+
 request = st.text_input("Request", placeholder=datasets.SAMPLES.get(ss.get("sample_name", ""), {}).get("try", ""), key="request")
+spoken_clip = st.audio_input("Or say it", key="request_audio")
+if spoken_clip is not None and ss.get("last_request_clip") != spoken_clip.file_id:
+    ss["last_request_clip"] = spoken_clip.file_id
+    heard = _transcribe(spoken_clip)
+    if heard:
+        st.caption(f'Heard: "{heard}"')
+        request = heard
+        ss["outline"] = Outline.create(heard, data_path, parse_request(heard, inspect(data_path)))
+        ss.pop("result", None)
+        ss.pop("error", None)
+        ss["speak_outline"] = True
 if st.button("Make the outline", type="primary") and request:
     ss["outline"] = Outline.create(request, data_path, parse_request(request, inspect(data_path)))
     ss.pop("result", None)
     ss.pop("error", None)
+    ss["speak_outline"] = True
 
 o: Outline | None = ss.get("outline")
 if o is None or o.data_path != data_path:
@@ -124,11 +168,39 @@ with right:
             if str(val) != str(f.value):
                 _edit(p.name, val)
 
+change_clip = st.audio_input("Say a change, e.g. \"set the horizon to twelve\"", key=f"change_audio_{id(o)}")
+if change_clip is not None and ss.get("last_change_clip") != change_clip.file_id:
+    ss["last_change_clip"] = change_clip.file_id
+    heard = _transcribe(change_clip)
+    if heard:
+        from tsplain.voice.spoken import interpret
+
+        cmd = interpret(heard, o)
+        st.caption(f'Heard: "{heard}"')
+        if cmd.kind == "set":
+            for name, value in cmd.edits:
+                _edit(name, value)
+            ss["speak_outline"] = True
+            st.rerun()
+        elif cmd.kind == "request":
+            ss["outline"] = Outline.create(heard, data_path, parse_request(heard, inspect(data_path)))
+            ss["speak_outline"] = True
+            st.rerun()
+        elif cmd.kind == "run":
+            st.info("Press Confirm and run below to run it.")
+        else:
+            st.warning(cmd.message or "Say a change, or press Confirm and run.")
+
 for note in o.notes:
     st.info(note)
 problems = o.problems()
 for p in problems:
     st.warning(p)
+
+if ss.pop("speak_outline", False):
+    from tsplain.voice.spoken import outline_speech
+
+    _speech(outline_speech(o), st.empty())
 
 with st.expander("Code that will run"):
     if spec:
@@ -142,6 +214,7 @@ if st.button("Confirm and run", type="primary", disabled=bool(problems)):
         with st.spinner("Running the model..."):
             ss["result"] = runner.run(o)
         ss.pop("error", None)
+        ss["speak_result"] = True
     except (runner.RunFailed, runner.NotConfirmed, ValueError) as exc:
         ss["error"] = str(exc)
         ss.pop("result", None)
@@ -154,7 +227,23 @@ if result is not None:
         st.caption("Loaded from the cache: same data and settings as an earlier run.")
     for w in result.warnings:
         st.warning(w)
+    if ss.pop("speak_result", False):
+        from tsplain.voice.spoken import result_speech
+
+        _speech(result_speech(result), st.empty())
     st.image(str(result.chart_path))
+    if result.analysis is not None:
+        a = result.analysis
+        st.subheader("Quick analysis")
+        st.markdown(f"**Why this model:** {a.why}")
+        if a.fit:
+            st.markdown("**How well it fits:** " + "; ".join(a.fit) + ".")
+        for ok, text in a.checks:
+            (st.success if ok else st.warning)(text)
+        st.markdown("**What might fit better:** " + ("nothing obvious from these checks." if not a.better else ""))
+        for b in a.better:
+            st.markdown(f"- {b}")
+        st.caption("Standard checks only, not a full diagnosis.")
     st.subheader("Forecast")
     st.dataframe(result.forecast, use_container_width=True)
     st.download_button("Download forecast.csv", result.forecast.to_csv(), "forecast.csv")

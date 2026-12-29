@@ -1,12 +1,12 @@
 # tsplain: time series models from a plain-language request
 
-Say what you want ("forecast inflation for 8 quarters with ARIMA(2,1,1)"), check the outline it
-builds, change any number by typing it, confirm, and get a forecast chart, the model summary and
-the exact Python code that ran.
+Say or type what you want ("forecast inflation for 8 quarters with ARIMA(2,1,1)"), check the
+outline it builds, change any number by typing it (or saying it), confirm, and get a forecast chart,
+the model summary, a short plain-language analysis of the fit, and the exact Python code that ran.
 
 Built from the spec *Plain-language time series modelling tool*. Version 1 (typed requests,
-ARIMA, outline with editable numbers, forecast chart) and version 2 (VAR for several series) are
-done, plus more models. R/Stata (version 3) and voice (version 4) are next; see [Roadmap](#roadmap).
+ARIMA, outline with editable numbers, forecast chart), version 2 (VAR for several series) and
+version 4 (voice) are done, plus more models. R/Stata (version 3) is next; see [Roadmap](#roadmap).
 
 ```
 $ tsplain ask "forecast inflation for the next 8 quarters with ARIMA(2,1,1)" --data sample:us_macro_quarterly
@@ -41,9 +41,9 @@ Python 3.10 or newer.
 ```bash
 git clone <this repo> && cd ts-tool
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[all]"        # everything: models, GARCH, the app, tests
+pip install -e ".[all]"        # everything: models, GARCH, the app, voice, tests
 # or the minimum:  pip install -e .     (ARIMA, SARIMA, ETS, Theta, UCM, VAR, VECM)
-pytest                          # 56 tests, about 15 seconds
+pytest                          # 88 tests, about 15 seconds
 ```
 
 ## Using it
@@ -58,13 +58,15 @@ tsplain datasets                                  # samples, FRED presets, downl
 tsplain fetch fred:CPIAUCSL,FEDFUNDS              # download, cache and describe data
 tsplain install garch                             # pip install a model's library (asks first)
 tsplain cache [--clear]                           # see or clear saved fits and runs
+tsplain ask --listen --data <source> --speak      # speak the request, hear the outline and results
+tsplain voice                                     # check the voice setup
 tsplain ui                                        # the point-and-click app
 ```
 
 At the `tsplain>` prompt: `name=value` changes a setting (several with `;`, e.g. `p=2; q=0`),
 `run` confirms and runs, `code` shows the code that would run, `show` reprints the outline,
-`q` quits. Anything else is read as a new request on the same data. After a run you can change
-settings and `run` again.
+`voice` (or `v`) lets you speak a change, `q` quits. Anything else is read as a new request on the
+same data. After a run you can change settings and `run` again.
 
 ### The app
 
@@ -75,6 +77,44 @@ tsplain ui        # opens http://localhost:8501
 Pick a sample, upload a CSV/Excel file, download FRED series or give a path; type the request;
 check and edit the outline (numbers are always typed boxes); then **Confirm and run**. The app shows
 the chart, forecast table, model summary and the exact code, with downloads.
+
+### Voice
+
+Speak a request or a change, and hear the outline, results and analysis read back.
+
+```bash
+tsplain ask --listen --data sample:us_macro_quarterly --speak    # speak the request
+tsplain ask --audio request.m4a --data mydata.csv                # or use a recording
+tsplain voice                                                    # what's installed and which services are used
+tsplain voice --say "Testing the voice"                          # try the voice
+```
+
+At the `tsplain>` prompt, type `voice` and say things like "set the horizon to twelve",
+"change p to 2 and q to zero", "ninety percent interval", "use a VAR model", "show the outline
+again" or a whole new request. Spoken numbers become digits, common mishearings of model names
+("a rima", "gar ch") are fixed, and what was heard is printed before it is used. A spoken "run" is
+checked once with Enter, because speech can be misheard. Every number can still be typed over.
+In the app, use the microphone boxes under the request and under the outline, and the
+**Read aloud** switch in the sidebar.
+
+| | Offline (default) | ElevenLabs |
+|---|---|---|
+| Speech to text | Whisper via faster-whisper. The model (`small.en`, about 250 MB) downloads once into `~/.tsplain/models/whisper`, then works without internet. | Scribe (`scribe_v2`). The recording is sent to ElevenLabs. |
+| Text to speech | Your computer's voice (pyttsx3, or `say` on macOS, espeak on Linux, SAPI on Windows). | ElevenLabs voices. The spoken text is sent to ElevenLabs. Audio is cached in `~/.tsplain/voice`, so a sentence is paid for once. |
+
+To use ElevenLabs, create an API key in your ElevenLabs account (Profile > API keys) and:
+
+```bash
+export ELEVENLABS_API_KEY=...          # both directions switch to ElevenLabs when this is set
+export TSPLAIN_STT=whisper             # optional: keep speech-to-text offline, use ElevenLabs only for speaking
+export ELEVENLABS_VOICE_ID=...         # optional: any voice from your ElevenLabs voice library
+export ELEVENLABS_KEYTERMS=1           # optional: bias recognition towards model and column names (ElevenLabs charges ~20% more)
+```
+
+Other settings: `TSPLAIN_TTS=system|elevenlabs|off`, `TSPLAIN_WHISPER_MODEL` (e.g. `base.en` for a
+faster, smaller model, `medium.en` for better accuracy), `ELEVENLABS_STT_MODEL`,
+`ELEVENLABS_TTS_MODEL` (default `eleven_multilingual_v2`). Recording needs a microphone and
+PortAudio (on Linux: `sudo apt install libportaudio2`).
 
 ### Data sources
 
@@ -135,9 +175,43 @@ Each run gets a folder in `~/.tsplain/runs/<time>-<model>/` (or `--out DIR`):
 - `chart.png`: recent history, forecast and interval band, one panel per series
 - `forecast.csv`: point forecast plus `_lower` / `_upper` columns
 - `summary.txt`: the library's model summary (plus chosen order/lags/rank where it chose them)
+- `analysis.txt`: the quick analysis described above
 - `code.py`: **the exact code that ran**. tsplain executes this text; it runs on its own with
   `python code.py`, so results can be checked against your uncle's own runs
 - `outline.json`: every setting and where it came from
+
+## Quick analysis
+
+After each run, a short note explains the result in plain words. It is printed after the model
+summary, shown in the app, saved as `analysis.txt` and read aloud when `--speak` is on.
+
+```
+QUICK ANALYSIS (standard checks, not a full diagnosis)
+
+Why this model: ARIMA models one series from its own past values and past errors. It suits a series
+without a strong repeating seasonal pattern.
+How well it fits: AIC 1244.6, BIC 1257.4 (lower is better; compare only on the same data); typical
+in-sample error 0.7874 (RMSE, in the series' units).
+Checks:
+  watch  Errors still have a pattern over time (Ljung-Box p < 0.001, lag 10).
+  watch  Errors repeat every 12 periods (autocorrelation 0.60 at lag 12).
+  ok     Differencing fits: the levels look non-stationary (ADF p = 0.999), so d = 1 is reasonable.
+What might fit better:
+  - More AR or MA terms. Auto ARIMA can search the order for you.
+  - A seasonal model: seasonal ARIMA with s=12, or exponential smoothing with seasonality.
+```
+
+| Model | Checks |
+|---|---|
+| ARIMA, SARIMA, auto ARIMA, ETS, UCM | AIC/BIC, in-sample RMSE, Ljung-Box on errors, leftover seasonality at the seasonal lag, ARCH-LM (changing variance), and for ARIMA an ADF test against the chosen d |
+| Theta | why it fits (the Theta results don't expose residuals for further checks) |
+| VAR | stability, Portmanteau whiteness, ADF on each series, and a Johansen test that points to a VECM when non-stationary series move together |
+| VECM | rank and lags, Portmanteau whiteness |
+| GARCH | persistence, leftover clustering (Ljung-Box on squared standardised errors), fat tails vs normal errors, and whether falls raise volatility more than rises |
+
+It suggests, it never switches the model by itself. A check that can't run on a model is skipped,
+and the note never stops a run. The checks live in `tsplain/analysis.py`, easy to extend with
+your uncle's own rules of thumb.
 
 ## Caching
 
@@ -146,6 +220,8 @@ Each run gets a folder in `~/.tsplain/runs/<time>-<model>/` (or `--out DIR`):
   library versions, so the same request on the same data loads instantly and anything that
   changes the result refits. `--no-cache` forces a refit.
 - **Data**: FRED and Kaggle downloads are kept until `--refresh`.
+- **Voice**: the Whisper model is downloaded once into `~/.tsplain/models/whisper`; ElevenLabs
+  speech is cached in `~/.tsplain/voice`.
 - **Libraries**: each model declares the package it needs. `tsplain models` shows what's missing;
   `tsplain install <model>` installs it after asking.
 - Move everything with `TSPLAIN_HOME=/some/folder`.
@@ -177,8 +253,11 @@ request ──> parser.py (rules) or llm_parser.py (Claude, optional)
           codegen.py   one standalone script from the outline
               │
               ▼
-          runner.py    exec that script (or load from cache) ──> chart.py, run folder
+          runner.py    exec that script (or load from cache) ──> chart.py, analysis.py, run folder
 ```
+
+Voice wraps the same flow: `voice/stt.py` turns audio into text before the parser, `voice/spoken.py`
+turns spoken changes into `name=value` edits and writes what is read back, `voice/tts.py` speaks it.
 
 - `registry.py` lists the models; `models/` holds each model's code template.
 - `params.py` defines settings: type, limits, defaults, and the phrases that set them.
@@ -203,16 +282,21 @@ From the spec's build order, and choices made where the spec was silent:
 - [ ] **Version 3**: R and Stata backends. The registry already has a `languages` list per model
       and `pick_language()`; an R backend would generate an R script and run it with `Rscript`
       (e.g. `forecast::auto.arima`, `vars`, `urca`, `rugarch`). Stata needs a licence (open question).
-- [ ] **Version 4**: voice. The parser already turns word numbers into digits; a speech-to-text
-      step in front of it is what's missing (which service is an open question).
+- [x] **Version 4**: voice, with offline Whisper by default and ElevenLabs as an option
+- [x] Quick analysis after each run (why this model, fit checks, what might fit better)
+- [ ] Automatic model suggestion when no model is named, and a bake-off of several models on a
+      hold-out period (offered; held back for now)
 - [ ] Pretrained forecasting models (e.g. Chronos, TimesFM) downloaded once into
       `~/.tsplain/models` and reused. Not built yet; needs PyTorch.
-- [ ] Diagnostics view: residual tests (Ljung-Box, ARCH-LM), unit-root tests, impulse responses
-      and Granger causality for VAR.
+- [ ] Deeper diagnostics: residual plots, impulse responses and Granger causality for VAR.
 
 Choices made where the spec was silent: it runs locally (CLI plus a local Streamlit app), so data
-stays on the machine; the request reader works offline, with Claude as an opt-in; defaults are
-shown and labelled rather than asked one by one.
+stays on the machine; the request reader and voice work offline, with Claude and ElevenLabs as
+opt-ins; defaults are shown and labelled rather than asked one by one.
+
+Not tested from the build machine, because it couldn't reach these services: live FRED and Kaggle
+downloads, the Claude reader, ElevenLabs, the Whisper model download, and a real microphone and
+speaker. Each is covered by tests with stand-in responses; try them once on your machine.
 
 Open questions still in the spec: which workflow the uncle runs most, web or desktop and whether
 his data can leave his machine, which speech and language services are acceptable, and whether a

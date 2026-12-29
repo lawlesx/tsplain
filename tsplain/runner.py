@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import analysis as analysis_mod
 from . import chart, codegen, config
 from .data import file_hash
 from .outline import Outline
@@ -41,6 +42,7 @@ class Result:
     cache_key: str
     model_path: Path | None
     warnings: list[str] = field(default_factory=list)
+    analysis: "analysis_mod.Analysis | None" = None
 
     def report(self) -> str:
         lines = []
@@ -51,12 +53,15 @@ class Result:
             lines.extend(f"  - {w}" for w in self.warnings)
         lines.append("")
         lines.append(self.summary)
+        if self.analysis is not None:
+            lines.append("")
+            lines.append(self.analysis.text())
         lines.append("")
         lines.append("Forecast:")
         lines.append(self.forecast.round(4).to_string())
         lines.append("")
         lines.append(f"Saved to {self.run_dir}")
-        lines.append("  chart.png  forecast.csv  summary.txt  code.py  outline.json")
+        lines.append("  chart.png  forecast.csv  summary.txt  analysis.txt  code.py  outline.json")
         if self.model_path:
             lines.append(f"Fitted model: {self.model_path} (load with pickle)")
         return "\n".join(lines)
@@ -96,10 +101,12 @@ def run(o: Outline, use_cache: bool = True, out_dir: str | Path | None = None) -
 
     from_cache = False
     caught: list[str] = []
+    note = None
     if use_cache and result_file.exists():
         with open(result_file, "rb") as fh:
             saved = pickle.load(fh)
         forecast, history, summary, caught = saved["forecast"], saved["history"], saved["summary"], saved["warnings"]
+        note = saved.get("analysis")
         from_cache = True
     else:
         namespace: dict = {"__name__": "tsplain_run"}
@@ -113,9 +120,16 @@ def run(o: Outline, use_cache: bool = True, out_dir: str | Path | None = None) -
         caught = _dedupe(f"{w.category.__name__}: {w.message}" for w in record
                          if not issubclass(w.category, (DeprecationWarning, PendingDeprecationWarning, FutureWarning)))
         forecast, history, summary = namespace["forecast"], namespace["history"], namespace["summary"]
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                note = analysis_mod.analyse(o, namespace)
+        except Exception:  # the note is a bonus; never fail a run because of it
+            note = None
         fit_dir.mkdir(parents=True, exist_ok=True)
         with open(result_file, "wb") as fh:
-            pickle.dump({"forecast": forecast, "history": history, "summary": summary, "warnings": caught}, fh)
+            pickle.dump({"forecast": forecast, "history": history, "summary": summary, "warnings": caught,
+                         "analysis": note}, fh)
         try:
             with open(model_file, "wb") as fh:
                 pickle.dump(namespace["model"], fh)
@@ -127,13 +141,15 @@ def run(o: Outline, use_cache: bool = True, out_dir: str | Path | None = None) -
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "code.py").write_text(code)
     (run_dir / "summary.txt").write_text(summary)
+    if note is not None:
+        (run_dir / "analysis.txt").write_text(note.text() + "\n")
     (run_dir / "outline.json").write_text(o.to_json())
     forecast.to_csv(run_dir / "forecast.csv")
     conf = o.params["confidence"].value if "confidence" in o.params else None
     title = f"{spec.name}: {', '.join(o.series.value)}"
     chart_path = chart.draw(history, forecast, run_dir / "chart.png", title, conf)
     return Result(forecast, history, summary, code, run_dir, chart_path, from_cache, key,
-                  model_file if model_file.exists() else None, caught)
+                  model_file if model_file.exists() else None, caught, note)
 
 
 def _dedupe(items) -> list[str]:
