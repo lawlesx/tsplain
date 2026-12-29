@@ -55,3 +55,18 @@ def test_fred_preset_names(monkeypatch):
 def test_unknown_source():
     with pytest.raises(FileNotFoundError):
         datasets.resolve("no_such_file.csv")
+
+
+def test_day_first_dates(tmp_path):
+    from tsplain import parser, runner
+    from tsplain.outline import Outline
+
+    dates = pd.date_range("2018-01-31", periods=48, freq="ME")
+    p = tmp_path / "rbi_style.csv"
+    pd.DataFrame({"Date": dates.strftime("%d/%m/%Y"), "WPI": [100 + i * 0.5 for i in range(48)]}).to_csv(p, index=False)
+    info = inspect(p)
+    assert info.freq_family == "M" and info.start == "2018-01-31"
+    o = Outline.create("arima(1,1,0) on wpi for 6 months", p, parser.parse("arima(1,1,0) on wpi for 6 months", info))
+    o.confirm()
+    result = runner.run(o, out_dir=tmp_path / "run")
+    assert "dayfirst=True" in result.code and str(result.forecast.index[0].date()) == "2022-01-31"

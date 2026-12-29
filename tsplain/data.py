@@ -79,10 +79,21 @@ def _parses_as_dates(series: pd.Series) -> bool:
     return parsed.notna().mean() > 0.9
 
 
+def is_dayfirst(series: pd.Series) -> bool:
+    """True for dates written day first, like 31/03/2024 or 05-04-2020 (common in India and Europe)."""
+    if pd.api.types.is_numeric_dtype(series) or pd.api.types.is_datetime64_any_dtype(series):
+        return False
+    parts = series.dropna().astype(str).str.extract(r"^\s*(\d{1,2})[/.-](\d{1,2})[/.-]\d{2,4}")
+    parts = parts.dropna().astype(int)
+    if parts.empty:
+        return False
+    return bool((parts[0] > 12).any() and not (parts[1] > 12).any())
+
+
 def parse_dates(series: pd.Series) -> pd.Series:
     if pd.api.types.is_numeric_dtype(series):
         return pd.to_datetime(series.astype(int).astype(str) + "-01-01")
-    return pd.to_datetime(series, format="mixed")
+    return pd.to_datetime(series, format="mixed", dayfirst=is_dayfirst(series))
 
 
 def freq_family(freq: str | None) -> str | None:

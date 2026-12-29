@@ -70,7 +70,10 @@ def build(o: Outline) -> str:
         if raw:
             lines.append('df[DATE_COLUMN] = pd.to_datetime(df[DATE_COLUMN].astype(int).astype(str) + "-01-01")')
         else:
-            lines.append('df[DATE_COLUMN] = pd.to_datetime(df[DATE_COLUMN], format="mixed")')
+            from .data import is_dayfirst
+
+            dayfirst = ", dayfirst=True" if is_dayfirst(_peek_column(o, date_col)) else ""
+            lines.append(f'df[DATE_COLUMN] = pd.to_datetime(df[DATE_COLUMN], format="mixed"{dayfirst})')
         lines.append("df = df.set_index(DATE_COLUMN).sort_index()")
         lines.append('df = df[~df.index.duplicated(keep="last")]')
     lines.append("data = df[SERIES].astype(float)")

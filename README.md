@@ -1,0 +1,219 @@
+# tsplain: time series models from a plain-language request
+
+Say what you want ("forecast inflation for 8 quarters with ARIMA(2,1,1)"), check the outline it
+builds, change any number by typing it, confirm, and get a forecast chart, the model summary and
+the exact Python code that ran.
+
+Built from the spec *Plain-language time series modelling tool*. Version 1 (typed requests,
+ARIMA, outline with editable numbers, forecast chart) and version 2 (VAR for several series) are
+done, plus more models. R/Stata (version 3) and voice (version 4) are next; see [Roadmap](#roadmap).
+
+```
+$ tsplain ask "forecast inflation for the next 8 quarters with ARIMA(2,1,1)" --data sample:us_macro_quarterly
+
+OUTLINE - nothing runs until you confirm
+
+  Data        us_macro_quarterly.csv: 203 rows, quarterly, 1959-01-01 to 2009-07-01
+  Date        date  (detected from the data)
+  Frequency   QS-OCT = quarterly  (detected from the data)
+  Series      infl  (from your request: "inflation" read as infl)
+  Missing     interpolate  (default - check this: no missing values)
+  Model       ARIMA  (from your request: you said "arima")
+  Language    Python (statsmodels)
+  Settings
+    p             AR order p                2          from your request: from (2,1,1)
+    d             Differencing d            1          from your request: from (2,1,1)
+    q             MA order q                1          from your request: from (2,1,1)
+    trend         Trend term                auto       default - check this
+    horizon       Forecast horizon (steps)  8          from your request: you said "next 8 quarters"
+    confidence    Interval level (%)        95.0       default - check this
+
+  Ready. Change anything with name=value (e.g. horizon=24), or type run to confirm.
+
+tsplain> confidence=90
+tsplain> run
+```
+
+## Setup
+
+Python 3.10 or newer.
+
+```bash
+git clone <this repo> && cd ts-tool
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -e ".[all]"        # everything: models, GARCH, the app, tests
+# or the minimum:  pip install -e .     (ARIMA, SARIMA, ETS, Theta, UCM, VAR, VECM)
+pytest                          # 56 tests, about 15 seconds
+```
+
+## Using it
+
+### Command line
+
+```bash
+tsplain ask "<request>" --data <source>          # outline, edit, confirm, run
+tsplain ask "<request>" --data <source> --set horizon=24 --yes   # scripted: confirm and run
+tsplain models                                    # what can run, and what each needs
+tsplain datasets                                  # samples, FRED presets, downloads
+tsplain fetch fred:CPIAUCSL,FEDFUNDS              # download, cache and describe data
+tsplain install garch                             # pip install a model's library (asks first)
+tsplain cache [--clear]                           # see or clear saved fits and runs
+tsplain ui                                        # the point-and-click app
+```
+
+At the `tsplain>` prompt: `name=value` changes a setting (several with `;`, e.g. `p=2; q=0`),
+`run` confirms and runs, `code` shows the code that would run, `show` reprints the outline,
+`q` quits. Anything else is read as a new request on the same data. After a run you can change
+settings and `run` again.
+
+### The app
+
+```bash
+tsplain ui        # opens http://localhost:8501
+```
+
+Pick a sample, upload a CSV/Excel file, download FRED series or give a path; type the request;
+check and edit the outline (numbers are always typed boxes); then **Confirm and run**. The app shows
+the chart, forecast table, model summary and the exact code, with downloads.
+
+### Data sources
+
+`--data` takes one string:
+
+| Source | Example | Notes |
+|---|---|---|
+| Your file | `--data ~/data/cpi.csv` | CSV, TSV, Excel (`pip install openpyxl`), Parquet. Date column and frequency are detected. |
+| Bundled sample | `--data sample:us_macro_quarterly` | 9 samples, no network needed. `tsplain datasets` lists them with a request to try. |
+| FRED | `--data fred:CPIAUCSL,FEDFUNDS,MCOILWTICO` | No API key. Several IDs are merged on date and averaged to the coarsest frequency. Presets like `fred:india_cpi`, `fred:inr_usd`. |
+| Kaggle | `--data kaggle:owner/dataset/file.csv` | Needs `pip install kaggle` and your token in `~/.kaggle/kaggle.json`. |
+
+Downloads are saved in `~/.tsplain/datasets/` with a `.source.json` note (URL, date fetched) and
+reused; add `--refresh` to download again. For RBI and MOSPI data, download the Excel/CSV from
+their sites and pass the path. Sample sources are in `tsplain/data/SOURCES.md`.
+
+## Requests it understands
+
+The offline reader handles common wording, word numbers ("twelve months") and calendar horizons
+("3 years" of monthly data = 36 steps). Anything it can't read stays at a visible default or is
+marked **NEEDS YOUR INPUT**; it never fills a gap silently.
+
+| Request | Sample |
+|---|---|
+| `forecast infl with ARIMA(1,0,1) for 8 quarters` | us_macro_quarterly |
+| `VAR with 2 lags on inflation, interest rates and oil prices, 12 steps ahead` | us_inflation_rates_oil_quarterly |
+| `VAR on inflation and interest_rate, choose lags by AIC, 8 quarters` | germany_rates_inflation_quarterly |
+| `VECM on lrm, lry, ibo and ide with 1 lag, rank auto, 8 steps` | danish_money_quarterly |
+| `seasonal arima (1,1,1)(0,1,1)[12] on co2 for 3 years` | co2_monthly |
+| `auto arima on inflation_yoy, pick by BIC, 90% interval, 24 months` | us_core_cpi_monthly |
+| `exponential smoothing on oil_price with damped additive trend, 12 months` | wti_oil_monthly |
+| `theta forecast of co2 for 24 months, deseasonalize` | co2_monthly |
+| `local level unobserved components model on volume, 10 years` | nile_annual |
+| `GARCH(1,1) volatility of return_pct with student t errors for 10 days` | sp500_daily |
+| `GJR-GARCH(1,1,1) on return_pct with skewed t errors, 5 days` | sp500_daily |
+
+## Models
+
+| Key | Model | Library | Settings |
+|---|---|---|---|
+| `arima` | ARIMA | statsmodels | p, d, q, trend |
+| `sarima` | Seasonal ARIMA | statsmodels | p, d, q, P, D, Q, s, trend |
+| `auto_arima` | ARIMA order search | statsmodels | max p, d (or ADF-chosen), max q, AIC/BIC |
+| `ets` | Exponential smoothing / Holt-Winters | statsmodels | error, trend, damped, seasonal, s |
+| `theta` | Theta method | statsmodels | deseasonalize, s |
+| `ucm` | Unobserved components | statsmodels | local level / linear trend / ..., seasonal |
+| `var` | VAR | statsmodels | lags (or chosen by AIC/BIC/HQIC/FPE), differencing, trend |
+| `vecm` | VECM | statsmodels | lags, rank (or Johansen trace test), deterministic terms |
+| `garch` | GARCH / GJR-GARCH / EGARCH | arch | returns transform, p, o, q, mean, distribution |
+
+All models also take `horizon` and (except GARCH) `confidence`. Every value shows where it came
+from: your request, a default, the data, or what you typed.
+
+## What a run produces
+
+Each run gets a folder in `~/.tsplain/runs/<time>-<model>/` (or `--out DIR`):
+
+- `chart.png`: recent history, forecast and interval band, one panel per series
+- `forecast.csv`: point forecast plus `_lower` / `_upper` columns
+- `summary.txt`: the library's model summary (plus chosen order/lags/rank where it chose them)
+- `code.py`: **the exact code that ran**. tsplain executes this text; it runs on its own with
+  `python code.py`, so results can be checked against your uncle's own runs
+- `outline.json`: every setting and where it came from
+
+## Caching
+
+- **Fitted models**: stored in `~/.tsplain/fits/<key>/` (`model.pkl` is the fitted statsmodels/arch
+  results object; load it with `pickle`). The key is a hash of the code, the data file and the
+  library versions, so the same request on the same data loads instantly and anything that
+  changes the result refits. `--no-cache` forces a refit.
+- **Data**: FRED and Kaggle downloads are kept until `--refresh`.
+- **Libraries**: each model declares the package it needs. `tsplain models` shows what's missing;
+  `tsplain install <model>` installs it after asking.
+- Move everything with `TSPLAIN_HOME=/some/folder`.
+
+## Optional: let Claude read the request
+
+The offline reader is the default and needs no network. For freer wording:
+
+```bash
+pip install -e ".[llm]"
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+export TSPLAIN_PARSER=claude      # or pass --parser claude
+```
+
+Only the request text, column names, row count and frequency are sent; no data values. Claude
+only fills in the outline, which you still check and confirm. It uses `claude-opus-5-6` (change
+with `TSPLAIN_CLAUDE_MODEL`), which needs 30-day data retention on your API account; server-side
+fallback is on for refusals. If the call fails, tsplain falls back to the offline reader and says so.
+
+## How it fits together
+
+```
+request ──> parser.py (rules) or llm_parser.py (Claude, optional)
+              │
+              ▼
+          outline.py   every value + where it came from; edits validated; confirm() required
+              │
+              ▼
+          codegen.py   one standalone script from the outline
+              │
+              ▼
+          runner.py    exec that script (or load from cache) ──> chart.py, run folder
+```
+
+- `registry.py` lists the models; `models/` holds each model's code template.
+- `params.py` defines settings: type, limits, defaults, and the phrases that set them.
+- `datasets.py` resolves `sample:`, `fred:`, `kaggle:` and file paths; `data.py` detects dates and frequency.
+
+### Adding a model
+
+1. Write a body function in `tsplain/models/` that returns `(imports, code)`. The code gets `y`
+   (one series) or `Y` (several), every setting as an UPPERCASE constant, `ALPHA` and
+   `future_index()`, and must set `model`, `forecast`, `history`, `summary`.
+2. Add a `ModelSpec` to `MODELS` in `registry.py` with aliases (words that pick it), settings and
+   the pip package it needs.
+3. Add a row to `CASES` in `tests/test_models.py`.
+
+## Roadmap
+
+From the spec's build order, and choices made where the spec was silent:
+
+- [x] **Version 1**: typed request, Python, ARIMA, outline with editable numbers, forecast chart
+- [x] **Version 2**: VAR for several series (also VECM)
+- [x] Extra models: SARIMA, auto ARIMA, ETS, Theta, UCM, GARCH family
+- [ ] **Version 3**: R and Stata backends. The registry already has a `languages` list per model
+      and `pick_language()`; an R backend would generate an R script and run it with `Rscript`
+      (e.g. `forecast::auto.arima`, `vars`, `urca`, `rugarch`). Stata needs a licence (open question).
+- [ ] **Version 4**: voice. The parser already turns word numbers into digits; a speech-to-text
+      step in front of it is what's missing (which service is an open question).
+- [ ] Pretrained forecasting models (e.g. Chronos, TimesFM) downloaded once into
+      `~/.tsplain/models` and reused. Not built yet; needs PyTorch.
+- [ ] Diagnostics view: residual tests (Ljung-Box, ARCH-LM), unit-root tests, impulse responses
+      and Granger causality for VAR.
+
+Choices made where the spec was silent: it runs locally (CLI plus a local Streamlit app), so data
+stays on the machine; the request reader works offline, with Claude as an opt-in; defaults are
+shown and labelled rather than asked one by one.
+
+Open questions still in the spec: which workflow the uncle runs most, web or desktop and whether
+his data can leave his machine, which speech and language services are acceptable, and whether a
+Stata licence is available.
