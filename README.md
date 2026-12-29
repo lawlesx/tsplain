@@ -36,15 +36,30 @@ tsplain> run
 
 ## Setup
 
-Python 3.10 or newer.
+Uses [uv](https://docs.astral.sh/uv/) (install: `curl -LsSf https://astral.sh/uv/install.sh | sh`, or
+`pip install uv`). `uv.lock` pins every package version, so everyone gets the same versions.
+Python 3.12 is pinned in `.python-version`; uv downloads it if you don't have it.
 
 ```bash
-git clone <this repo> && cd ts-tool
-python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[all]"        # everything: models, GARCH, the app, voice, tests
-# or the minimum:  pip install -e .     (ARIMA, SARIMA, ETS, Theta, UCM, VAR, VECM)
-pytest                          # 88 tests, about 15 seconds
+git clone tsplain.bundle tsplain && cd tsplain     # or clone from GitHub once it's there
+uv sync --all-extras            # everything: models, GARCH, the app, voice, Claude reader, tests
+uv run pytest                   # 89 tests, about 15 seconds
+uv run tsplain ask "forecast infl with ARIMA(1,0,1) for 8 quarters" --data sample:us_macro_quarterly
 ```
+
+Smaller installs: `uv sync` gives the core models (ARIMA, SARIMA, ETS, Theta, UCM, VAR, VECM) plus
+pytest; add extras as needed, e.g. `uv sync --extra garch --extra ui --extra voice`. Extras:
+`garch`, `ui`, `voice`, `llm`, `excel`, `kaggle`, `all`. Note that `uv sync` removes extras you leave out,
+so keep the same flags (or `--all-extras`).
+
+Every command below works as `uv run tsplain ...`, or plain `tsplain ...` after
+`source .venv/bin/activate` (Windows: `.venv\Scripts\activate`).
+
+Without uv, plain pip still works: `python -m venv .venv`, activate it, then
+`pip install -e ".[all]"` (pip ignores `uv.lock`, so versions may differ).
+
+Updating packages later: `uv lock --upgrade` then `uv sync --all-extras`. Adding one:
+`uv add <package>` (or `uv add --optional voice <package>` for an extra).
 
 ## Using it
 
@@ -56,7 +71,7 @@ tsplain ask "<request>" --data <source> --set horizon=24 --yes   # scripted: con
 tsplain models                                    # what can run, and what each needs
 tsplain datasets                                  # samples, FRED presets, downloads
 tsplain fetch fred:CPIAUCSL,FEDFUNDS              # download, cache and describe data
-tsplain install garch                             # pip install a model's library (asks first)
+tsplain install garch                             # install a model's library (asks first); with uv, uv sync --extra garch is better
 tsplain cache [--clear]                           # see or clear saved fits and runs
 tsplain ask --listen --data <source> --speak      # speak the request, hear the outline and results
 tsplain voice                                     # check the voice setup
@@ -122,10 +137,10 @@ PortAudio (on Linux: `sudo apt install libportaudio2`).
 
 | Source | Example | Notes |
 |---|---|---|
-| Your file | `--data ~/data/cpi.csv` | CSV, TSV, Excel (`pip install openpyxl`), Parquet. Date column and frequency are detected. |
+| Your file | `--data ~/data/cpi.csv` | CSV, TSV, Excel (`uv sync --extra excel`), Parquet. Date column and frequency are detected. |
 | Bundled sample | `--data sample:us_macro_quarterly` | 9 samples, no network needed. `tsplain datasets` lists them with a request to try. |
 | FRED | `--data fred:CPIAUCSL,FEDFUNDS,MCOILWTICO` | No API key. Several IDs are merged on date and averaged to the coarsest frequency. Presets like `fred:india_cpi`, `fred:inr_usd`. |
-| Kaggle | `--data kaggle:owner/dataset/file.csv` | Needs `pip install kaggle` and your token in `~/.kaggle/kaggle.json`. |
+| Kaggle | `--data kaggle:owner/dataset/file.csv` | Needs the kaggle CLI (`uv sync --extra kaggle`) and your token in `~/.kaggle/kaggle.json`. |
 
 Downloads are saved in `~/.tsplain/datasets/` with a `.source.json` note (URL, date fetched) and
 reused; add `--refresh` to download again. For RBI and MOSPI data, download the Excel/CSV from
@@ -231,7 +246,7 @@ your uncle's own rules of thumb.
 The offline reader is the default and needs no network. For freer wording:
 
 ```bash
-pip install -e ".[llm]"
+uv sync --extra llm             # already included in --all-extras
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 export TSPLAIN_PARSER=claude      # or pass --parser claude
 ```
@@ -269,7 +284,7 @@ turns spoken changes into `name=value` edits and writes what is read back, `voic
    (one series) or `Y` (several), every setting as an UPPERCASE constant, `ALPHA` and
    `future_index()`, and must set `model`, `forecast`, `history`, `summary`.
 2. Add a `ModelSpec` to `MODELS` in `registry.py` with aliases (words that pick it), settings and
-   the pip package it needs.
+   the package it needs (and add that package to an extra in `pyproject.toml`, then `uv lock`).
 3. Add a row to `CASES` in `tests/test_models.py`.
 
 ## Roadmap

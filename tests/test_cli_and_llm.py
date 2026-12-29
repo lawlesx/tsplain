@@ -58,3 +58,12 @@ def test_claude_reader_fills_outline(monkeypatch):
     assert o.params["horizon"].value == 8
     # only the request and column names are sent, never data values
     assert "-0.00313258" not in sent["messages"][0]["content"]
+
+
+def test_install_prefers_uv(monkeypatch):
+    import sys
+
+    monkeypatch.setattr(cli.shutil, "which", lambda name: "/usr/bin/uv" if name == "uv" else None)
+    assert cli.install_command(["arch"]) == ["/usr/bin/uv", "pip", "install", "--python", sys.executable, "arch"]
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    assert cli.install_command(["arch"]) == [sys.executable, "-m", "pip", "install", "arch"]

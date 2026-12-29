@@ -14,7 +14,7 @@ def record_until_enter(prompt: str = "Recording... press Enter when you're done.
         import numpy as np
         import sounddevice as sd
     except (ImportError, OSError) as exc:
-        raise RuntimeError("recording needs sounddevice and PortAudio: pip install 'tsplain[voice]' "
+        raise RuntimeError("recording needs sounddevice and PortAudio: uv sync --extra voice "
                            f"(on Linux also: sudo apt install libportaudio2). Details: {exc}") from None
     chunks: queue.Queue = queue.Queue()
 

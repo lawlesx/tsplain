@@ -59,7 +59,7 @@ class WhisperTranscriber:
             try:
                 from faster_whisper import WhisperModel
             except ImportError:
-                raise RuntimeError("offline speech needs faster-whisper: pip install 'tsplain[voice]'") from None
+                raise RuntimeError("offline speech needs faster-whisper: uv sync --extra voice (or pip install 'tsplain[voice]')") from None
             root = config.sub("models") / "whisper"
             root.mkdir(parents=True, exist_ok=True)
             try:

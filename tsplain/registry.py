@@ -54,7 +54,7 @@ class ModelSpec:
                 missing = self.missing_packages()
                 if not missing:
                     return "python", f"Python ({self.library})"
-                return "python", f"Python ({self.library}) - not installed yet: pip install {' '.join(missing.values())}"
+                return "python", f"Python ({self.library}) - not installed yet: run tsplain install {self.key}"
         return self.languages[0], self.languages[0]
 
 

@@ -197,7 +197,7 @@ def interactive(o: Outline, use_cache: bool, out: str | None, parser_name: str,
 def print_models() -> None:
     for spec in registry.MODELS:
         missing = spec.missing_packages()
-        status = "ready" if not missing else f"needs: pip install {' '.join(missing.values())}"
+        status = "ready" if not missing else f"needs {' '.join(missing.values())}: tsplain install {spec.key}"
         print(f"  {spec.key:<11} {spec.name:<42} {status}")
         print(f"  {'':<11} {spec.about}")
         print(f"  {'':<11} try: \"{spec.example}\"")
@@ -253,7 +253,7 @@ def cmd_datasets(args) -> int:
         print(f"\nAlready downloaded ({config.datasets_dir()}):")
         for p in cached:
             print(f"  {p.relative_to(config.datasets_dir())}")
-    print("\nKaggle: --data kaggle:owner/dataset[/file.csv] (needs `pip install kaggle` and ~/.kaggle/kaggle.json)")
+    print("\nKaggle: --data kaggle:owner/dataset[/file.csv] (needs the kaggle CLI: uv sync --extra kaggle, and ~/.kaggle/kaggle.json)")
     return 0
 
 
@@ -268,6 +268,14 @@ def cmd_fetch(args) -> int:
     return 0
 
 
+def install_command(packages: list[str]) -> list[str]:
+    """uv when it's available (installs into the environment running tsplain), else pip."""
+    uv = shutil.which("uv")
+    if uv:
+        return [uv, "pip", "install", "--python", sys.executable, *packages]
+    return [sys.executable, "-m", "pip", "install", *packages]
+
+
 def cmd_install(args) -> int:
     spec = registry.find(args.model) or registry.REGISTRY.get(args.model)
     if spec is None:
@@ -277,7 +285,7 @@ def cmd_install(args) -> int:
     if not missing:
         print(f"{spec.name} is ready; nothing to install.")
         return 0
-    cmd = [sys.executable, "-m", "pip", "install", *missing.values()]
+    cmd = install_command(list(missing.values()))
     print("This will run: " + " ".join(cmd))
     if not args.yes:
         answer = input("Install now? [y/N] ").strip().lower()
@@ -330,20 +338,23 @@ def cmd_voice(args) -> int:
     key = "set" if os.environ.get("ELEVENLABS_API_KEY") else "not set"
     print(f"Speech to text:  {stt.default_stt()}   (TSPLAIN_STT=whisper|elevenlabs)")
     print(f"Text to speech:  {tts.default_tts()}   (TSPLAIN_TTS=system|elevenlabs|off)")
-    print(f"  faster-whisper (offline speech to text): {'installed' if have('faster_whisper') else 'missing: pip install faster-whisper'}")
-    print(f"  pyttsx3 (offline voice):                 {'installed' if have('pyttsx3') else 'missing: pip install pyttsx3'}")
-    print(f"  sounddevice (microphone):                {'installed' if have('sounddevice') else 'missing: pip install sounddevice (Linux also: sudo apt install libportaudio2)'}")
+    print(f"  faster-whisper (offline speech to text): {'installed' if have('faster_whisper') else 'missing: uv sync --extra voice'}")
+    print(f"  pyttsx3 (offline voice):                 {'installed' if have('pyttsx3') else 'missing: uv sync --extra voice'}")
+    print(f"  sounddevice (microphone):                {'installed' if have('sounddevice') else 'missing: uv sync --extra voice (Linux also: sudo apt install libportaudio2)'}")
     print(f"  ELEVENLABS_API_KEY:                      {key}")
     print(f"  Whisper models are saved in {config.home() / 'models' / 'whisper'}; ElevenLabs audio in {config.home() / 'voice'}")
     return 0
 
 
 def cmd_ui(args) -> int:
+    import importlib.util
+
     app = Path(__file__).with_name("app.py")
-    if shutil.which("streamlit") is None:
-        print("The app needs Streamlit: pip install 'tsplain[ui]'", file=sys.stderr)
+    if importlib.util.find_spec("streamlit") is None:
+        print("The app needs Streamlit: uv sync --extra ui  (or: pip install 'tsplain[ui]')", file=sys.stderr)
         return 2
-    return subprocess.call(["streamlit", "run", str(app), "--server.headless", "true", "--server.address", args.host])
+    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(app), "--server.headless", "true",
+                            "--server.address", args.host])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -375,7 +386,7 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--refresh", action="store_true")
     f.set_defaults(func=cmd_fetch)
 
-    i = sub.add_parser("install", help="pip install the library a model needs")
+    i = sub.add_parser("install", help="install the library a model needs (uses uv if available, else pip)")
     i.add_argument("model")
     i.add_argument("--yes", "-y", action="store_true")
     i.set_defaults(func=cmd_install)

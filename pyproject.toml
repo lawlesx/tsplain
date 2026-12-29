@@ -22,9 +22,14 @@ ui = ["streamlit>=1.40"]
 llm = ["anthropic>=0.70"]
 excel = ["openpyxl>=3.1"]
 voice = ["faster-whisper>=1.0", "sounddevice>=0.4", "pyttsx3>=2.90"]
+kaggle = ["kaggle>=1.6"]
 dev = ["pytest>=7"]
 all = ["arch>=6.0", "streamlit>=1.40", "anthropic>=0.70", "openpyxl>=3.1", "pytest>=7",
-       "faster-whisper>=1.0", "sounddevice>=0.4", "pyttsx3>=2.90"]
+       "faster-whisper>=1.0", "sounddevice>=0.4", "pyttsx3>=2.90", "kaggle>=1.6"]
+
+[dependency-groups]
+# Installed by `uv sync` by default (pip users: pip install -e ".[dev]").
+dev = ["pytest>=7"]
 
 [project.scripts]
 tsplain = "tsplain.cli:main"

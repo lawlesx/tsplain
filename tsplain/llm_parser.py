@@ -3,7 +3,7 @@
 Off by default. Turn on with:
     export TSPLAIN_PARSER=claude
     ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-    pip install 'tsplain[llm]'
+    uv sync --extra llm        # or: pip install 'tsplain[llm]'
 
 What is sent: the request text, the column names, the number of rows and the data
 frequency. No data values ever leave the machine. Claude only fills in the outline;

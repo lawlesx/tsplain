@@ -20,7 +20,6 @@ import shutil
 import subprocess
 import urllib.request
 from datetime import datetime, timezone
-from importlib.resources import files
 from pathlib import Path
 
 import pandas as pd
@@ -99,7 +98,7 @@ FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series}"
 def sample_path(name: str) -> Path:
     if name not in SAMPLES:
         raise KeyError(f"no sample called '{name}'. Samples: {', '.join(SAMPLES)}")
-    return Path(str(files("tsplain") / "data" / "samples" / SAMPLES[name]["file"]))
+    return Path(__file__).resolve().parent / "data" / "samples" / SAMPLES[name]["file"]
 
 
 def resolve(source: str, refresh: bool = False) -> Path:
@@ -187,7 +186,7 @@ def fetch_fred(spec: str, refresh: bool = False) -> Path:
 def fetch_kaggle(spec: str, refresh: bool = False) -> Path:
     """kaggle:owner/dataset or kaggle:owner/dataset/file.csv.
 
-    Needs the official kaggle CLI (pip install kaggle) and your API token in
+    Needs the official kaggle CLI (uv sync --extra kaggle) and your API token in
     ~/.kaggle/kaggle.json (Kaggle > Settings > Create New Token). tsplain never
     asks for or stores the token itself.
     """
@@ -200,7 +199,7 @@ def fetch_kaggle(spec: str, refresh: bool = False) -> Path:
         shutil.rmtree(folder)
     if not folder.exists() or not any(folder.rglob("*")):
         if shutil.which("kaggle") is None:
-            raise RuntimeError("the kaggle CLI isn't installed. Run: pip install kaggle, then put your API token in ~/.kaggle/kaggle.json")
+            raise RuntimeError("the kaggle CLI isn't installed. Run: uv sync --extra kaggle (or pip install kaggle), then put your API token in ~/.kaggle/kaggle.json")
         folder.mkdir(parents=True, exist_ok=True)
         subprocess.run(["kaggle", "datasets", "download", "-d", f"{owner}/{name}", "-p", str(folder), "--unzip"], check=True)
         _write_meta(folder / "dataset.csv", {"source": "Kaggle", "dataset": f"{owner}/{name}"})

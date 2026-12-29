@@ -57,7 +57,7 @@ class SystemVoice:
             if exe:
                 subprocess.run([exe, "-w", str(out), text], check=True)
             else:
-                raise RuntimeError("no system voice found: pip install pyttsx3 (or install espeak on Linux)") from None
+                raise RuntimeError("no system voice found: uv sync --extra voice (or pip install pyttsx3; on Linux also install espeak)") from None
         return out.read_bytes(), "audio/wav"
 
     def speak(self, text: str) -> None:
