@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tsplain"
+version = "0.1.0"
+description = "Run time series models (ARIMA, VAR, VECM, ETS, GARCH...) from a plain-language request, with an editable outline before anything runs."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.24",
+  "pandas>=2.0",
+  "scipy>=1.10",
+  "statsmodels>=0.14",
+  "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+garch = ["arch>=6.0"]
+ui = ["streamlit>=1.30"]
+llm = ["anthropic>=0.70"]
+excel = ["openpyxl>=3.1"]
+dev = ["pytest>=7"]
+all = ["arch>=6.0", "streamlit>=1.30", "anthropic>=0.70", "openpyxl>=3.1", "pytest>=7"]
+
+[project.scripts]
+tsplain = "tsplain.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["tsplain*"]
+
+[tool.setuptools.package-data]
+tsplain = ["data/samples/*.csv", "data/SOURCES.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
