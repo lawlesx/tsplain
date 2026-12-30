@@ -18,6 +18,7 @@ import json
 import re
 import shutil
 import subprocess
+import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -123,10 +124,23 @@ def resolve(source: str, refresh: bool = False) -> Path:
 # FRED
 # ---------------------------------------------------------------------------
 
-def _download(url: str, timeout: int = 60) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "tsplain/0.1"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (fixed https host)
-        return resp.read()
+# FRED's edge drops requests whose User-Agent it doesn't recognise (a custom name like
+# "tsplain/0.1" gets the connection reset or left hanging), so send a common client name.
+USER_AGENT = "curl/8.7.1"
+
+
+def _download(url: str, timeout: int = 30, attempts: int = 3) -> bytes:
+    last: Exception | None = None
+    for attempt in range(attempts):
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 (fixed https host)
+                return resp.read()
+        except (TimeoutError, OSError) as exc:  # URLError is an OSError
+            last = exc
+            if attempt + 1 < attempts:
+                time.sleep(2 * (attempt + 1))
+    raise ConnectionError(f"couldn't download {url} after {attempts} tries: {last}") from last
 
 
 def _fred_series(series_id: str) -> pd.DataFrame:
