@@ -111,8 +111,12 @@ def _safe(fn):
 def _univariate(a: Analysis, key: str, v: dict, model, y: pd.Series, fam: str | None) -> None:
     resid = _resid(model)
     # ARIMA-family residuals include a burn-in where the first values are large; drop them.
-    if resid is not None and key in {"arima", "sarima", "auto_arima"}:
-        skip = int(v.get("d") or 0) + int(v.get("sd") or 0) * int(v.get("s") or 0)
+    if resid is not None:
+        # State-space fits (ARIMA family, UCM) start with a burn-in where the errors are not
+        # comparable, e.g. the first value after differencing; leave those out of the checks.
+        order = getattr(getattr(model, "model", None), "order", None) or (0, 0, 0)
+        seasonal = getattr(getattr(model, "model", None), "seasonal_order", None) or (0, 0, 0, 0)
+        skip = max(int(getattr(model, "loglikelihood_burn", 0) or 0), int(order[1]) + int(seasonal[1]) * int(seasonal[3]))
         resid = resid.iloc[skip:]
     s = v.get("s") if key == "sarima" else SEASON.get(fam or "", 0)
     seasonal_model = key == "sarima" or (key == "ets" and v.get("seasonal") not in (None, "none")) \
@@ -136,8 +140,12 @@ def _univariate(a: Analysis, key: str, v: dict, model, y: pd.Series, fam: str | 
             a.checks.append((False, f"Errors still have a pattern over time (Ljung-Box {_p(p)}, lag {lag})."))
             if key in {"arima", "sarima"}:
                 a.better.append("More AR or MA terms. Auto ARIMA can search the order for you.")
-            elif key in {"ets", "theta", "ucm"}:
+            elif key == "auto_arima":
+                a.better.append("A wider search (max p and max q of 4 or 5), or a seasonal ARIMA if the data has a seasonal cycle.")
+            elif key == "ets":
                 a.better.append("An ARIMA or auto ARIMA model, which captures short-run dependence that smoothing misses.")
+            elif key in {"theta", "ucm"}:
+                a.better.append("An ARIMA or auto ARIMA model, which captures short-run dependence this model leaves out.")
 
     def seasonality():
         if resid is None or seasonal_model or not s:
@@ -192,7 +200,10 @@ def _var(a: Analysis, v: dict, model, Y: pd.DataFrame) -> None:
             a.checks.append((True, f"Errors look like noise across all series (Portmanteau {_p(res.pvalue)})."))
         else:
             a.checks.append((False, f"Errors still have a pattern (Portmanteau {_p(res.pvalue)})."))
-            a.better.append("More lags, or let the criterion choose them (lags = auto).")
+            if v.get("lags") == "auto":
+                a.better.append(f"More lags than the {str(v.get('criterion', 'aic')).upper()} pick of {model.k_ar} (e.g. lags = {model.k_ar + 1}), or the AIC, which tends to choose more.")
+            else:
+                a.better.append("More lags, or let the criterion choose them (lags = auto).")
 
     def levels():
         if v.get("difference"):

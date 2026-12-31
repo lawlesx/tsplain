@@ -79,3 +79,9 @@ def test_unclear_series_is_flagged_not_guessed():
 def test_single_column_is_detected():
     p = parser.parse("arima", info("nile_annual"))
     assert p.series == ["volume"] and p.series_source == "detected"
+
+
+def test_spoken_order_without_brackets():
+    p = parser.parse("ARIMA two zero one on infl for ten quarters", info("us_macro_quarterly"))
+    vals = {k: v[0] for k, v in p.params.items()}
+    assert (vals["p"], vals["d"], vals["q"], vals["horizon"]) == (2, 0, 1, 10)

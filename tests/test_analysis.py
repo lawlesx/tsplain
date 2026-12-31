@@ -48,3 +48,15 @@ def test_analysis_survives_the_cache(tmp_path):
     first = run("arima(1,1,1) on co2 for 12 months", "co2_monthly", tmp_path)
     second = run("arima(1,1,1) on co2 for 12 months", "co2_monthly", tmp_path)
     assert second.from_cache and second.analysis.text() == first.analysis.text()
+
+
+def test_auto_arima_gets_an_analysis(tmp_path):
+    r = run("auto arima on infl, max p 2, max q 2, 4 quarters", "us_macro_quarterly", tmp_path)
+    assert r.analysis is not None and r.analysis.why.startswith("Auto ARIMA")
+    assert any("Ljung-Box" in t for ok, t in r.analysis.checks)
+
+
+def test_ucm_checks_skip_the_burn_in(tmp_path):
+    r = run("local linear trend model on realgdp, 4 quarters", "us_macro_quarterly", tmp_path)
+    lb = [t for ok, t in r.analysis.checks if "Ljung-Box" in t][0]
+    assert "p = 1.000" not in lb

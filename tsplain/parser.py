@@ -197,7 +197,7 @@ def detect_params(text: str, model_key: str, info: DataInfo) -> tuple[dict[str, 
                 period = s.group(4) or s.group(5) or s.group(6)
                 if period:
                     put("s", int(period), "from the seasonal order")
-        m = re.search(r"order\s*(?:of\s*)?\(?\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)", low)
+        m = re.search(r"(?:order\s*(?:of\s*)?\(?|(?<![a-z])s?arima\s+)\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?![\d.])", low)
         if m:
             for n, v in zip("pdq", m.groups()):
                 put(n, int(v), "from the order you gave")
